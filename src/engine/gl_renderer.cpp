@@ -1,66 +1,256 @@
-#pragma once
 #include "elowaaahlib.h"
-#include "glcorearb.h"
+#include "gl_renderer.h"
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
+
 
 //##################################################################################################
-//                                       OpenGL Function Pointers
+//                                       OpenGL Constants
 //##################################################################################################
-static PFNGLCREATEPROGRAMPROC glCreateProgram_ptr;
-static PFNGLDELETETEXTURESPROC glDeleteTextures_ptr;
-static PFNGLGENTEXTURESPROC glGenTextures_ptr;
-static PFNGLBINDTEXTUREPROC glBindTexture_ptr;
-static PFNGLDRAWBUFFERPROC glDrawBuffer_ptr;
-static PFNGLDRAWARRAYSPROC glDrawArrays_ptr;
-static PFNGLCREATESHADERPROC glCreateShader_ptr;
-static PFNGLGETUNIFORMLOCATIONPROC glGetUniformLocation_ptr;
-static PFNGLUNIFORM1FPROC glUniform1f_ptr;
-static PFNGLUNIFORM2FVPROC glUniform2fv_ptr;
-static PFNGLUNIFORM3FVPROC glUniform3fv_ptr;
-static PFNGLUNIFORM1IPROC glUniform1i_ptr;
-static PFNGLUNIFORMMATRIX4FVPROC glUniformMatrix4fv_ptr;
-static PFNGLVERTEXATTRIBDIVISORPROC glVertexAttribDivisor_ptr;
-static PFNGLACTIVETEXTUREPROC glActiveTexture_ptr;
-static PFNGLBUFFERSUBDATAPROC glBufferSubData_ptr;
-static PFNGLDRAWARRAYSINSTANCEDPROC glDrawArraysInstanced_ptr;
-static PFNGLBINDFRAMEBUFFERPROC glBindFramebuffer_ptr;
-static PFNGLCHECKFRAMEBUFFERSTATUSPROC glCheckFramebufferStatus_ptr;
-static PFNGLGENFRAMEBUFFERSPROC glGenFramebuffers_ptr;
-static PFNGLFRAMEBUFFERTEXTURE2DPROC glFramebufferTexture2D_ptr;
-static PFNGLDRAWBUFFERSPROC glDrawBuffers_ptr;
-static PFNGLDELETEFRAMEBUFFERSPROC glDeleteFramebuffers_ptr;
-static PFNGLBLENDFUNCIPROC glBlendFunci_ptr;
-static PFNGLBLENDEQUATIONPROC glBlendEquation_ptr;
-static PFNGLCLEARBUFFERFVPROC glClearBufferfv_ptr;
-static PFNGLSHADERSOURCEPROC glShaderSource_ptr;
-static PFNGLCOMPILESHADERPROC glCompileShader_ptr;
-static PFNGLGETSHADERIVPROC glGetShaderiv_ptr;
-static PFNGLGETSHADERINFOLOGPROC glGetShaderInfoLog_ptr;
-static PFNGLATTACHSHADERPROC glAttachShader_ptr;
-static PFNGLLINKPROGRAMPROC glLinkProgram_ptr;
-static PFNGLVALIDATEPROGRAMPROC glValidateProgram_ptr;
-static PFNGLGETPROGRAMIVPROC glGetProgramiv_ptr;
-static PFNGLGETPROGRAMINFOLOGPROC glGetProgramInfoLog_ptr;
-static PFNGLGENBUFFERSPROC glGenBuffers_ptr;
-static PFNGLGENVERTEXARRAYSPROC glGenVertexArrays_ptr;
-static PFNGLGETATTRIBLOCATIONPROC glGetAttribLocation_ptr;
-static PFNGLBINDVERTEXARRAYPROC glBindVertexArray_ptr;
-static PFNGLENABLEVERTEXATTRIBARRAYPROC glEnableVertexAttribArray_ptr;
-static PFNGLVERTEXATTRIBPOINTERPROC glVertexAttribPointer_ptr;
-static PFNGLBINDBUFFERPROC glBindBuffer_ptr;
-static PFNGLBINDBUFFERBASEPROC glBindBufferBase_ptr;
-static PFNGLBUFFERDATAPROC glBufferData_ptr;
-static PFNGLGETVERTEXATTRIBPOINTERVPROC glGetVertexAttribPointerv_ptr;
-static PFNGLUSEPROGRAMPROC glUseProgram_ptr;
-static PFNGLDELETEVERTEXARRAYSPROC glDeleteVertexArrays_ptr;
-static PFNGLDELETEBUFFERSPROC glDeleteBuffers_ptr;
-static PFNGLDELETEPROGRAMPROC glDeleteProgram_ptr;
-static PFNGLDETACHSHADERPROC glDetachShader_ptr;
-static PFNGLDELETESHADERPROC glDeleteShader_ptr;
-static PFNGLDRAWELEMENTSINSTANCEDPROC glDrawElementsInstanced_ptr;
-static PFNGLGENERATEMIPMAPPROC glGenerateMipmap_ptr;
-static PFNGLDEBUGMESSAGECALLBACKPROC glDebugMessageCallback_ptr;
- 
- 
+const char* TEXTURE_PATH ="assets/textures/TEXTURE_ATLAS.png";
+
+//##################################################################################################
+//                                       OpenGL Structs
+//##################################################################################################
+
+//##################################################################################################
+//                                       OpenGL Globals
+//##################################################################################################
+GLContext glContext;
+
+//##################################################################################################
+//                                       OpenGL Functions
+//##################################################################################################
+
+static void APIENTRY gl_debug_callback(GLenum source, GLenum type, GLuint id, GLenum severity,
+                                        GLsizei length, const GLchar* message, const void* user)
+{
+    if(severity == GL_DEBUG_SEVERITY_LOW ||
+       severity == GL_DEBUG_SEVERITY_MEDIUM ||
+       severity == GL_DEBUG_SEVERITY_HIGH
+       )
+    {
+        SM_ASSERT(false, "OpenGL Error: %s", message);
+    }else
+    {
+        SM_TRACE((char*)message);
+    }
+}
+
+bool gl_init(BumpAllocator* transientStorage)
+{
+    load_gl_functions();
+
+    glDebugMessageCallback(&gl_debug_callback, nullptr);
+    glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
+    glEnable(GL_DEBUG_OUTPUT);
+
+    GLuint vertShaderID= gl_create_shader(GL_VERTEX_SHADER, "assets/shaders/quad.vert", transientStorage);
+    GLuint fragShaderID= gl_create_shader(GL_FRAGMENT_SHADER,"assets/shaders/quad.frag", transientStorage);
+
+    if(!vertShaderID || !fragShaderID)
+    {
+        SM_ASSERT(false, "Failed to create Shaders");
+        return false;
+    }
+
+    long long timeStampVert = get_timestamp("assets/shaders/quad.vert");
+    long long timeStampFrag = get_timestamp( "assets/shaders/quad.frag");
+
+    glContext.shaderTimestamp= max(timeStampFrag,timeStampVert);
+
+    glContext.programID= glCreateProgram();
+    glAttachShader(glContext.programID,vertShaderID);
+    glAttachShader(glContext.programID,fragShaderID);
+    glLinkProgram(glContext.programID);
+
+    glDetachShader(glContext.programID, vertShaderID);
+    glDetachShader(glContext.programID, fragShaderID);
+    glDeleteShader(vertShaderID);
+    glDeleteShader(fragShaderID);
+
+    //This has to be done, otherwise OpenGL will not draw anything
+    GLuint VAO;
+    glGenVertexArrays(1, &VAO);
+    glBindVertexArray(VAO);
+
+    //Texture loading using STBI
+    {
+        int width,height,channels;
+        char* data = (char*)stbi_load(TEXTURE_PATH,&width,&height,&channels,4);
+        if(!data)
+        {
+            SM_ASSERT(false, "Failed to load textures");
+            return false;
+        }
+
+        glGenTextures(1, &glContext.textureID);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, glContext.textureID);
+
+        //set the texture wrapping/filtering options (on the currently bound texture object)
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+        // This setting only matters when using the GLSL texture() function
+        //When you use texelFetch() this settings has no effect,
+        //because texelFetch is designe this purpose
+        // See: https://interactiveimmersive.io/blog/glsl/glsl-data-tricks/
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+        glTexImage2D(GL_TEXTURE_2D,0,GL_SRGB8_ALPHA8,width,height,
+                     0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+        glContext.textureTimestamp = get_timestamp(TEXTURE_PATH);
+
+
+        stbi_image_free(data);
+    }
+
+    //Transform Storage Buffer
+    {
+        glGenBuffers(1,&glContext.transformSBOID);
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER,0, glContext.transformSBOID);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(Transform)*1000,//1000 est le max d'elements
+                     &(renderData->transforms[0]), GL_DYNAMIC_DRAW);
+    }
+
+    //Uniforms
+    {
+        glContext.screenSizeID=glGetUniformLocation(glContext.programID,"screenSize");
+        glContext.orthoProjectionID=glGetUniformLocation(glContext.programID,"orthoProjection");
+    }
+
+    //sRGB output (even if input textuure is non-sRGB -> don't rely on texture used)
+    //Your font is not using sRGB, for exaple (not that it matters there, because no actual color is sampled from it)
+    //But this could prevent some future bug when you start mixing different types of textures
+    //Of course, you still need to correctly set the image source format when using glTexImage2D()
+    glEnable(GL_FRAMEBUFFER_SRGB);
+    glDisable(0x809D); //disable multisampling
+    //all of this because we wan't our shader to works with linear color and our eyes are not so we have put it back on rendering
+
+
+    // Depth Testing
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_GREATER);
+
+    glUseProgram(glContext.programID);
+
+    return true;
+}
+
+GLuint gl_create_shader(int shaderType, char* shaderPath, BumpAllocator* transientStorage)
+{
+    int fileSize = 0;
+    char* vertShader = read_file(shaderPath, &fileSize, transientStorage);
+    printf("vertShader:%s\n", vertShader);
+    if(!vertShader)
+    {
+        SM_ASSERT(false, "Failed to load shader: %s", shaderPath);
+        return 0;
+    }
+
+    GLuint shaderID = glCreateShader(shaderType);
+    glShaderSource(shaderID, 1, &vertShader, 0);
+    glCompileShader(shaderID);
+
+    //Test if Shader compile succesfully
+    {
+        int success;
+        char shaderLog[2048]={};
+
+        glGetShaderiv(shaderID,GL_COMPILE_STATUS, &success);
+        if(!success)
+        {
+            glGetShaderInfoLog(shaderID,2048,0,shaderLog);
+            SM_ASSERT(false, "Failed to compile %s Shader",shaderPath);
+            return 0;
+        }
+    }
+    return shaderID;
+
+}
+
+void gl_render(BumpAllocator* transientStorage)
+{
+    //Texture Hot Reloading
+    {
+        long long currentTimestamp= get_timestamp(TEXTURE_PATH);
+        if(currentTimestamp>glContext.textureTimestamp)
+        {
+            glActiveTexture(GL_TEXTURE0);
+            int width, height, nChannels;
+            char* data = (char*)stbi_load(TEXTURE_PATH, &width,&height,&nChannels,4);
+            if(data)
+            {
+                glContext.textureTimestamp=currentTimestamp;
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, width,height,0,GL_RGBA, GL_UNSIGNED_BYTE, data);
+                stbi_image_free(data);
+            }
+        }
+    }
+    //Shader Hot Reloading
+    {
+        long long timeStampVert=get_timestamp("assets/shaders/quad.vert");
+        long long timeStampFrag=get_timestamp("assets/shaders/quad.frag");
+        if(timeStampVert>glContext.shaderTimestamp ||
+            timeStampFrag>glContext.shaderTimestamp)
+        {
+            GLuint vertShaderID=gl_create_shader(GL_VERTEX_SHADER,"assets/shaders/quad.vert", transientStorage);
+            GLuint fragShaderID=gl_create_shader(GL_FRAGMENT_SHADER,"assets/shaders/quad.frag", transientStorage);
+
+            if(!vertShaderID||!fragShaderID)
+            {
+                SM_ASSERT(false, "Failed to create Shaders");
+                return;
+            }
+            glAttachShader(glContext.programID,vertShaderID);
+            glAttachShader(glContext.programID,fragShaderID);
+            glLinkProgram(glContext.programID);
+
+            glDetachShader(glContext.programID, vertShaderID);
+            glDetachShader(glContext.programID, fragShaderID);
+            glDeleteShader(vertShaderID);
+            glDeleteShader(fragShaderID);
+
+            glContext.shaderTimestamp= max(timeStampFrag,timeStampVert);
+
+        }
+    }
+
+
+    glClearColor(0.0f / 100.0f, 255.0f / 255.0f, 111.0f / 255.0f, 1.0f);
+    glClearDepth(0.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glViewport(0,0,input->screenSize.x,input->screenSize.y);
+
+    //Copy Screen size to the GPU
+    Vec2 screenSize = {(float)input->screenSize.x,(float)input->screenSize.y};
+    glUniform2fv(glContext.screenSizeID,1,&screenSize.x);
+
+    //Orthographic Projection
+    OrthograpicCamera2D camera = renderData->gameCamera;
+    Mat4 orthoProjection = orthographic_projection(camera.position.x-camera.dimensions.x/2.0f,
+                                                   camera.position.x+camera.dimensions.x/2.0f,
+                                                   camera.position.y-camera.dimensions.y/2.0f,
+                                                   camera.position.y+camera.dimensions.y/2.0f);
+    glUniformMatrix4fv(glContext.orthoProjectionID,1,GL_FALSE,&orthoProjection.ax);
+
+    //Opaque Objects
+    {
+
+        glBufferSubData(GL_SHADER_STORAGE_BUFFER,0,sizeof(Transform)*renderData->transforms.size(),
+                        &(renderData->transforms[0]));
+                        
+
+        glDrawArraysInstanced(GL_TRIANGLES,0,6,renderData->transforms.size());
+
+        //Reset for the next Frame
+        renderData->transforms.clear();
+    }
+    
+}
+
 void load_gl_functions()
 {
   // Load OpenGL Functions from the Operating System / Graphics Card
